@@ -40,8 +40,10 @@ Xcode Cloud (`.github`‑free, Apple-hosted) is the alternative; see `XCODE_CLOU
 - Install xcodegen: `brew install xcodegen`.
 
 ## Build & upload (with a Mac)
-Current upload version is configured as **0.1.3 (43)** in
-`OuraApp/project.yml` and `OuraApp/project-ci.yml`.
+Manual upload version is **0.1.3 (43)**, set in `OuraApp/project.yml`. The Xcode Cloud
+spec (`project-ci.yml`) never hardcodes the build number — `ci_post_clone.sh` stamps a
+fresh `CI_BUILD_NUMBER` per run (see `XCODE_CLOUD.md`), and the TestFlight workflow
+overrides both per run.
 
 ```bash
 # 1. shared Rust core → both device + simulator slices
@@ -98,9 +100,11 @@ older local `.ptl` file.
 
 ## Still on you
 - **Signing**: Team ID + a distribution provisioning profile (only you can do this).
-- **Version bumps**: `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` in `project.yml`
-  and `project-ci.yml` (the TestFlight workflow overrides both per run, so a manual bump
-  is only needed for local archives).
+- **Version bumps**: `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` in `project.yml`,
+  and `MARKETING_VERSION` in `project-ci.yml` (its build number is stamped per run, and
+  the TestFlight workflow overrides both, so a manual bump only matters for local archives).
 - **Data**: the local `project.yml` build bundles `oura.db` when that gitignored file is
-  present, which is useful for a personal TestFlight. The Xcode Cloud `project-ci.yml`
-  build does not bundle `oura.db`, `.ptl` models, or LibTorch.
+  present, which is useful for a personal TestFlight. The Xcode Cloud model-free
+  build (`project-ci.yml`) bundles none of `oura.db`, the `.ptl` models, or LibTorch;
+  the opt-in torch build (`project-torch-ci.yml`) fetches the last two at run time
+  and still never bundles the database.
