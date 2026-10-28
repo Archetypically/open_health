@@ -94,7 +94,12 @@ longest in-bed night for a morning so a nap doesn't shadow the real sleep.
   Ring 5 history payloads are coalesced into 32 KB chunks before crossing UniFFI;
   control/summary frames stay immediate, and diagnostics log only the aggregate frame/byte
   count rather than raw sensor payloads. That coalescing lives in the *client*, not in Rust,
-  so `isHistoryPayload` exists in both Swift and Kotlin and must stay identical.
+  so `isHistoryPayload` exists in both Swift and Kotlin and must stay identical. The iOS client
+  and desktop `oura sync` commit each batch (with its cursor, in order) on the
+  `oura-pipeline` crate's `BatchCommitter` thread while the next batch transfers, so SQLite
+  no longer idles the link between batches. iOS `BLETransport` also asks for the last
+  synced ring by identifier alongside its scan, so a reconnect does not wait for a
+  discovery report.
 
   Two structural differences on Android, neither optional: a `BluetoothGatt` permits exactly
   ONE outstanding operation, and enabling notifications requires writing the CCCD descriptor

@@ -12,6 +12,7 @@ use oura_link::client::DEFAULT_QUIET;
 use oura_link::transport::transact_until;
 use oura_link::OuraClient;
 use oura_protocol::protocol::{self, Packet};
+use oura_pipeline::BatchCommitter;
 use oura_store::storage::Store;
 
 #[cfg(feature = "torch")]
@@ -1047,11 +1048,11 @@ async fn cmd_info(cli: &Cli, key: &Option<[u8; 16]>) -> Result<()> {
     Ok(())
 }
 
-// oura-link's sync_time*/feature_status use its untargeted `request`, which always sits
-// out the whole quiet window after the reply. The helpers below send the same bytes
-// but stop on the known reply (a command answers with its tag + 1; a feature status
-// with ext 0x21), keeping the quiet window as the fallback for a ring that never does.
-const TIME_SYNC_REPLY: u8 = 0x13;
+// oura-link's feature_status uses its untargeted `request`, which always sits out the
+// whole quiet window after the reply. The helper below sends the same bytes but stops
+// on the known reply (a feature status answers with ext 0x21), keeping the quiet window
+// as the fallback for a ring that never does. (oura-link's sync_time* already stop on
+// their 0x13 reply since open_oura@ef5d6c3, so they are called directly.)
 
 async fn request_until(
     client: &OuraClient<BleTransport>,
@@ -1065,22 +1066,6 @@ async fn request_until(
     Ok(frames.iter().flat_map(|f| Packet::parse_many(f)).collect())
 }
 
-async fn sync_time_app_fast(client: &OuraClient<BleTransport>) -> oura_link::Result<()> {
-    let now = unix_now();
-    let token = (now as u8).wrapping_mul(37).wrapping_add(0xa5);
-    let req = protocol::req_sync_time_counter(now, token);
-    request_until(client, &req, |p| p.tag == TIME_SYNC_REPLY)
-        .await
-        .map(|_| ())
-}
-
-async fn sync_time_fast(client: &OuraClient<BleTransport>) -> oura_link::Result<()> {
-    let req = protocol::req_sync_time(unix_now(), 0);
-    request_until(client, &req, |p| p.tag == TIME_SYNC_REPLY)
-        .await
-        .map(|_| ())
-}
-
 /// `OuraClient::feature_status(id).mode`, stopping on the status packet.
 async fn feature_mode(client: &OuraClient<BleTransport>, id: u8) -> Option<u8> {
     let is_status = |p: &Packet| p.ext_tag() == Some(0x21) && p.payload.len() >= 6;
@@ -1090,30 +1075,22 @@ async fn feature_mode(client: &OuraClient<BleTransport>, id: u8) -> Option<u8> {
     packets.iter().find(|p| is_status(p)).map(|p| p.payload[2])
 }
 
-fn unix_now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
-}
-
 fn is_rejected_history_cursor(error: &str) -> bool {
     error.contains("extended history request failed with result code 0xff")
 }
 
+/// Drain from `cursor` into `store`, committing each batch with its cursor on
+/// oura-store's committer thread while the next batch transfers, so storage no
+/// longer leaves the BLE link idle (same as the iOS sync). The store comes back
+/// whatever happened, for the rebase and anchor writes that follow.
 async fn drain_events_into_store(
     client: &OuraClient<BleTransport>,
-    store: &Store,
+    store: Store,
     serial: &str,
     cursor: u32,
     inserted: &std::cell::Cell<u32>,
-) -> Result<(u32, u32)> {
-    let db_err = std::cell::RefCell::new(None);
-    let cursor_advanced = std::cell::Cell::new(false);
-    // Events are buffered per batch and committed with the cursor in ONE
-    // transaction. Row-by-row autocommit under WAL + synchronous=FULL costs an
-    // fsync per event, which made 255-event legacy (Gen 3) batches crawl on slow
-    // storage (same as open_oura's CLI).
+) -> (Store, Result<(u32, u32)>) {
+    let committer = BatchCommitter::spawn(store, serial, cursor);
     let pending = std::cell::RefCell::new(Vec::new());
     let batch_started = std::cell::Cell::new(std::time::Instant::now());
     let outcome = client
@@ -1125,41 +1102,36 @@ async fn drain_events_into_store(
             },
             |p| {
                 let link = batch_started.get().elapsed();
-                let db_started = std::time::Instant::now();
-                let events = std::mem::take(&mut *pending.borrow_mut());
-                match store.commit_batch(serial, &events, p.next_cursor) {
-                    Ok(n) => {
-                        inserted.set(inserted.get() + n);
-                        cursor_advanced.set(true);
-                    }
-                    Err(e) => {
-                        *db_err.borrow_mut() = Some(e);
-                        return false;
-                    }
-                }
-                // Per-batch split: tells a slow BLE link apart from slow storage.
-                println!(
-                    "  … {} events so far, ~{:.1} KB left on ring ({} in batch: link {:.1}s, db {:.2}s)",
-                    p.events_synced,
-                    p.bytes_left as f64 / 1024.0,
-                    events.len(),
-                    link.as_secs_f64(),
-                    db_started.elapsed().as_secs_f64(),
-                );
                 batch_started.set(std::time::Instant::now());
-                true
+                let events = std::mem::take(&mut *pending.borrow_mut());
+                let (count, synced, kb_left) =
+                    (events.len(), p.events_synced, p.bytes_left as f64 / 1024.0);
+                committer.submit(events, p.next_cursor, move |c| {
+                    // Per-batch split: tells a slow BLE link apart from slow storage.
+                    println!(
+                        "  … {synced} events so far, ~{kb_left:.1} KB left on ring \
+                         ({count} in batch: link {:.1}s, db {:.2}s)",
+                        link.as_secs_f64(),
+                        c.elapsed.as_secs_f64(),
+                    );
+                })
             },
         )
-        .await?;
-    if let Some(e) = db_err.into_inner() {
-        let ctx = if cursor_advanced.get() {
+        .await;
+    let done = committer.finish();
+    inserted.set(inserted.get() + done.inserted);
+    if let Some(e) = done.error {
+        let ctx = if done.checkpoint != cursor {
             "storing event during sync (cursor advanced through earlier batches)"
         } else {
             "storing event during sync (cursor not advanced)"
         };
-        return Err(e).context(ctx);
+        return (done.store, Err(anyhow::Error::new(e).context(ctx)));
     }
-    Ok((outcome.events_synced, outcome.next_cursor))
+    let result = outcome
+        .map(|o| (o.events_synced, o.next_cursor))
+        .map_err(Into::into);
+    (done.store, result)
 }
 
 async fn cmd_sync(cli: &Cli, key: &Option<[u8; 16]>, sync_time: bool) -> Result<()> {
@@ -1178,9 +1150,9 @@ async fn cmd_sync(cli: &Cli, key: &Option<[u8; 16]>, sync_time: bool) -> Result<
         // Same order as the iOS app: the official-app counter form, then the older
         // unix+timezone form. The anchor event this writes is what dates the history;
         // a failure is worth a warning, not a failed sync.
-        if let Err(e) = sync_time_app_fast(&client).await {
+        if let Err(e) = client.sync_time_app().await {
             tracing::debug!("app-style time sync failed ({e}); trying the legacy form");
-            if let Err(e) = sync_time_fast(&client).await {
+            if let Err(e) = client.sync_time().await {
                 eprintln!(
                     "warning: could not align the ring clock ({e}); recent nights may stay undated"
                 );
@@ -1201,16 +1173,18 @@ async fn cmd_sync(cli: &Cli, key: &Option<[u8; 16]>, sync_time: bool) -> Result<
     println!("Syncing events for {serial} from cursor {cursor} ...");
 
     let inserted = std::cell::Cell::new(0u32);
-    let first = drain_events_into_store(&client, &store, &serial, cursor, &inserted).await;
-    let (events_synced, next_cursor) = match first {
-        Ok(outcome) => outcome,
-        Err(error) if cursor > 0 && is_rejected_history_cursor(&error.to_string()) => {
+    let (store, first) = drain_events_into_store(&client, store, &serial, cursor, &inserted).await;
+    let (store, (events_synced, next_cursor)) = match first {
+        Ok(outcome) => (store, outcome),
+        Err(error) if cursor > 0 && is_rejected_history_cursor(&format!("{error:#}")) => {
             // Match the native/iOS recovery path. Ring 5 may reject a stale
             // cursor while retaining readable history. Checkpoint zero first so
             // an interrupted recovery resumes safely; inserts are deduplicated.
             store.set_cursor(&serial, 0)?;
             println!("  … ring rejected saved cursor {cursor}; replaying retained history");
-            drain_events_into_store(&client, &store, &serial, 0, &inserted).await?
+            let (store, replay) =
+                drain_events_into_store(&client, store, &serial, 0, &inserted).await;
+            (store, replay?)
         }
         Err(error) => return Err(error),
     };

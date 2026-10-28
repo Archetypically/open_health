@@ -2237,6 +2237,7 @@ dependencies = [
  "libc",
  "oura-dna",
  "oura-link",
+ "oura-pipeline",
  "oura-protocol",
  "oura-store",
  "oura-summary",
@@ -2262,6 +2263,7 @@ dependencies = [
  "getrandom 0.2.17",
  "oura-analysis",
  "oura-link",
+ "oura-pipeline",
  "oura-protocol",
  "oura-store",
  "oura-summary",
@@ -2305,6 +2307,15 @@ dependencies = [
  "tracing",
  "uuid",
  "windows 0.61.3",
+]
+
+[[package]]
+name = "oura-pipeline"
+version = "0.1.0"
+dependencies = [
+ "oura-protocol",
+ "oura-store",
+ "rusqlite",
 ]
 
 [[package]]
