@@ -105,6 +105,10 @@ longest in-bed night for a morning so a nap doesn't shadow the real sleep.
   only while the phone is idle and on power drains the ring a few times a night, so the
   morning sync is small. The ring key is stored `AfterFirstUnlock` so the locked phone
   can read it. The web has no equivalent: `oura sync` runs only on demand.
+  The iOS sync screen's "Ring features" card turns blood oxygen, daytime HR and workout
+  HR on or off (`RingSession.set_feature`, a short connection of its own), and iOS syncs
+  save the on-ring modes to `feature_modes.json`, as desktop `oura sync` does. On
+  desktop use `oura feature-mode <feature> <mode>`.
 
   Two structural differences on Android, neither optional: a `BluetoothGatt` permits exactly
   ONE outstanding operation, and enabling notifications requires writing the CCCD descriptor
