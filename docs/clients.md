@@ -99,7 +99,8 @@ longest in-bed night for a morning so a nap doesn't shadow the real sleep.
   `oura-pipeline` crate's `BatchCommitter` thread while the next batch transfers, so SQLite
   no longer idles the link between batches. iOS `BLETransport` also asks for the last
   synced ring by identifier alongside its scan, so a reconnect does not wait for a
-  discovery report.
+  discovery report. Its sync card shows a percentage from the ring's per-batch
+  `bytes_left`, measured against the largest value seen during the run.
 
   Two structural differences on Android, neither optional: a `BluetoothGatt` permits exactly
   ONE outstanding operation, and enabling notifications requires writing the CCCD descriptor
