@@ -101,6 +101,10 @@ longest in-bed night for a morning so a nap doesn't shadow the real sleep.
   synced ring by identifier alongside its scan, so a reconnect does not wait for a
   discovery report. Its sync card shows a percentage from the ring's per-batch
   `bytes_left`, measured against the largest value seen during the run.
+  iOS also syncs overnight (`OvernightSync.swift`): a `BGProcessingTask` that iOS runs
+  only while the phone is idle and on power drains the ring a few times a night, so the
+  morning sync is small. The ring key is stored `AfterFirstUnlock` so the locked phone
+  can read it. The web has no equivalent: `oura sync` runs only on demand.
 
   Two structural differences on Android, neither optional: a `BluetoothGatt` permits exactly
   ONE outstanding operation, and enabling notifications requires writing the CCCD descriptor
