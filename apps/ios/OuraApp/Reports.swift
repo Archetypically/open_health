@@ -1032,13 +1032,14 @@ private func debtStateCopy(_ state: String) -> String {
     case "high": return "Your sleep debt is high right now. Prioritize several consistent nights with enough sleep."
     case "moderate": return "You’ve built up a moderate amount of sleep debt. A few longer nights can help you recover."
     case "low": return "You’re mostly meeting your sleep need, with a small amount left to recover."
-    default: return "You’ve met your sleep need consistently over the past two weeks."
+    default: return "You’ve met your sleep need consistently over the past 14 days."
     }
 }
 
 struct SleepDebtCard: View {
     let debt: SleepDebtSummary
     let action: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 12) {
@@ -1046,18 +1047,20 @@ struct SleepDebtCard: View {
                     ObsTag("sleep debt", icon: "moon.zzz.fill")
                     Spacer()
                     Text("past \(debt.window_days) days").font(Obs.mono(10)).foregroundStyle(Obs.ink2)
-                    Image(systemName: "chevron.right").font(.system(size: 11)).foregroundStyle(Obs.trace)
+                    Image(systemName: "chevron.right").font(.system(size: 11)).foregroundStyle(Obs.muted)
                 }
                 if debt.valid {
                     HStack(alignment: .firstTextBaseline) {
-                        Text(debtDuration(debt.debt_min)).font(Obs.mono(26, .medium)).foregroundStyle(Obs.debt(debt.state))
-                        Text(debt.state).font(Obs.mono(11, .medium)).foregroundStyle(Obs.debt(debt.state)).textCase(.uppercase)
+                        Text(debtDuration(debt.debt_min)).font(Obs.mono(26, .medium)).foregroundStyle(Obs.debtText(debt.state))
+                            .contentTransition(reduceMotion ? .opacity : .numericText())
+                            .animation(reduceMotion ? .easeOut(duration: 0.2) : .obsValue, value: debt.debt_min)
+                        Text(debt.state).font(Obs.mono(11, .medium)).foregroundStyle(Obs.debtText(debt.state)).textCase(.uppercase)
                     }
                     Text(debtStateCopy(debt.state)).font(Obs.prose(14)).foregroundStyle(Obs.ink2)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
                     Text("\(debt.valid_days) of 5 nights").font(Obs.mono(14, .medium)).foregroundStyle(Obs.ink2)
-                    Text("Needs 5 nights of sleep in the past 2 weeks.")
+                    Text("Needs 5 nights of sleep in the past 14 days.")
                         .font(Obs.mono(11)).foregroundStyle(Obs.muted)
                 }
             }
@@ -1076,12 +1079,13 @@ struct SleepScoreCard: View {
     let score: SleepScore
     var breathRate: Double? = nil
     @State private var expanded = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var tint: Color {
         switch score.score {
-        case 85...: return Obs.good
+        case 85...: return Obs.goodText
         case 70..<85: return Obs.chart
-        default: return Obs.bad
+        default: return Obs.badText
         }
     }
 
@@ -1129,11 +1133,16 @@ struct SleepScoreCard: View {
                 }
             }
 
-            Button { expanded.toggle() } label: {
+            Button {
+                withAnimation(Obs.motion(.obsUI, reduceMotion)) { expanded.toggle() }
+            } label: {
                 Text(expanded ? "hide sources" : "show sources")
                     .font(Obs.mono(10)).foregroundStyle(Obs.ink2)
+                    .frame(minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
         }
         .obsCard()
     }
@@ -1192,7 +1201,7 @@ struct IllnessCard: View {
                 Text(illness.date).font(Obs.mono(10)).foregroundStyle(Obs.ink2)
             }
             VStack(alignment: .leading, spacing: 8) {
-                Label(illness.available ? status : "Getting to know you",
+                Label(illness.available ? status : "Not enough nights yet",
                       systemImage: illness.available ? (illness.trafficLight == "NO_SIGNS" ? "checkmark.circle" : "waveform.path.ecg") : "moon")
                     .font(Obs.mono(18, .medium))
                     .foregroundStyle(illness.available ? tint : Obs.ink2)
@@ -1201,19 +1210,21 @@ struct IllnessCard: View {
             }
             if illness.available {
                 Button {
-                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                    withAnimation(Obs.motion(.obsUI, reduceMotion)) {
                         showDetails.toggle()
                     }
                 } label: {
                     HStack {
                         Text(showDetails ? "Hide details" : "View details")
                         Spacer()
-                        Image(systemName: showDetails ? "chevron.up" : "chevron.down")
+                        // One chevron that turns, so the change reads as the same control.
+                        Image(systemName: "chevron.down")
                             .font(.caption.weight(.semibold))
+                            .rotationEffect(.degrees(showDetails ? 180 : 0))
                     }
                     .font(Obs.mono(12, .medium))
                     .foregroundStyle(Obs.ink)
-                    .frame(minHeight: 32)
+                    .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -1352,11 +1363,11 @@ struct SleepDebtDetail: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 24) {
                         if debt.valid {
-                            Text(debtDuration(debt.debt_min)).font(Obs.mono(34, .medium)).foregroundStyle(Obs.debt(debt.state))
+                            Text(debtDuration(debt.debt_min)).font(Obs.mono(34, .medium)).foregroundStyle(Obs.debtText(debt.state))
                             Text(debtStateCopy(debt.state)).font(Obs.prose(16)).foregroundStyle(Obs.ink2)
                         } else {
                             Text("Not enough data yet").font(Obs.prose(22, .semibold)).foregroundStyle(Obs.ink)
-                            Text("\(debt.valid_days) of 5 sleep days available within the past 2 weeks.")
+                            Text("\(debt.valid_days) of 5 nights recorded in the past 14 days.")
                                 .font(Obs.mono(12)).foregroundStyle(Obs.ink2)
                         }
                         Picker("Graph", selection: $graph) {
@@ -1369,7 +1380,7 @@ struct SleepDebtDetail: View {
                     }.padding(24)
                 }
             }
-            .navigationTitle("sleep debt").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Sleep debt").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
         }
     }
@@ -1401,6 +1412,7 @@ struct DayReportView: View {
     @Environment(\.dayAnalysis) private var analysis
     @State private var refreshing: Tab?
     @State private var refreshMessages: [String: String] = [:]
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var exportFile: URL?
     @State private var exportNote: String?
     @State private var autoRefreshedDays: Set<String> = []
@@ -1422,7 +1434,7 @@ struct DayReportView: View {
                     Text(day).font(Obs.mono(13, .medium)).foregroundStyle(Obs.ink)
                         .lineLimit(1).fixedSize()
                     Spacer(minLength: 6)
-                    Picker("", selection: $tab) {
+                    Picker("Report", selection: $tab) {
                         ForEach(Tab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }
                     .pickerStyle(.segmented).fixedSize()
@@ -1443,6 +1455,9 @@ struct DayReportView: View {
                         if tab == .sleep { SleepReport(s: analysis?.summary ?? s, day: day) }
                         else { ActivityReport(s: analysis?.summary ?? s, day: day) }
                     }
+                    // The refresh note comes and goes; ease the report down and back.
+                    .animation(Obs.motion(.obsUI, reduceMotion), value: refreshMessages)
+                    .animation(Obs.motion(.obsUI, reduceMotion), value: refreshing)
                     .padding(20).padding(.bottom, 60)
                 }
             }
@@ -1479,6 +1494,13 @@ struct DayReportView: View {
                 let error = await analysis.refresh(DayAnalysisRequest(day: day, kind: selected))
                 refreshMessages[selected.rawValue] = error ?? "Analysis updated."
                 refreshing = nil
+                // A confirmation only needs a moment; errors stay until the next try.
+                if error == nil {
+                    try? await Task.sleep(for: .seconds(2.5))
+                    if refreshMessages[selected.rawValue] == "Analysis updated." {
+                        refreshMessages[selected.rawValue] = nil
+                    }
+                }
             }
         } label: {
             Group {
@@ -1516,7 +1538,9 @@ struct DayReportView: View {
                 .frame(width: 34, height: 34)
                 .contentShape(Rectangle())
                 .contentTransition(.symbolEffect(.replace))
+                .animation(Obs.motion(.default, reduceMotion), value: exportNote == nil)
         }
+        .sensoryFeedback(.success, trigger: exportNote) { _, new in new == "Copied" }
         .accessibilityLabel(exportNote ?? "Export \(tab.rawValue.lowercased()) data as JSON")
     }
 
@@ -1558,6 +1582,7 @@ struct SleepReport: View {
     @State private var bedtimeDate = Date()
     @State private var wakeupDate = Date()
     @State private var savingBedtime = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static func dateFromHM(_ hm: String?) -> Date {
         let parts = (hm ?? "23:00").split(separator: ":").compactMap { Int($0) }
@@ -1585,14 +1610,16 @@ struct SleepReport: View {
                 Button {
                     bedtimeDate = Self.dateFromHM(n.start)
                     wakeupDate = Self.dateFromHM(n.end)
-                    editingBedtime.toggle()
+                    withAnimation(Obs.motion(.obsUI, reduceMotion)) { editingBedtime.toggle() }
                 } label: {
                     Readout(value: "\(n.start ?? "–")–\(n.end ?? "–")",
                             caption: n.isBedtimeManual ? "bedtime · edited" : "bedtime · adjust",
                             accent: editingBedtime ? Obs.chart : Obs.ink)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Adjust bedtime and wake-up time")
+                .accessibilityLabel("Bedtime")
+                .accessibilityValue("\(n.start ?? "unknown") to \(n.end ?? "unknown")")
+                .accessibilityHint("Adjusts bedtime and wake-up time")
             }
 
             if editingBedtime {
@@ -1681,6 +1708,8 @@ struct SleepReport: View {
                         .foregroundStyle(Obs.paper)
                         .padding(.horizontal, 12).padding(.vertical, 5)
                         .background(Obs.ink, in: RoundedRectangle(cornerRadius: 4))
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(savingBedtime)
@@ -1700,15 +1729,19 @@ struct SleepReport: View {
                             .foregroundStyle(Obs.ink2)
                             .padding(.horizontal, 10).padding(.vertical, 5)
                             .overlay(RoundedRectangle(cornerRadius: 4).stroke(Obs.trace.opacity(0.6), lineWidth: 0.8))
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .disabled(savingBedtime)
                 }
 
                 Button {
-                    editingBedtime = false
+                    withAnimation(Obs.motion(.obsUI, reduceMotion)) { editingBedtime = false }
                 } label: {
                     Text("cancel").font(Obs.mono(11)).foregroundStyle(Obs.muted)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(savingBedtime)
@@ -1798,7 +1831,7 @@ struct SleepReport: View {
                 }
             }
             Spacer(minLength: 12)
-            Text(value).font(Obs.mono(15, .medium)).foregroundStyle(tint).monospacedDigit()
+            Text(value).font(Obs.mono(15, .medium)).foregroundStyle(Obs.ink).monospacedDigit()
         }
         .padding(.vertical, 9)
         .overlay(alignment: .bottom) { Rectangle().fill(Obs.trace.opacity(0.5)).frame(height: 0.5) }

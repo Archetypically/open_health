@@ -27,14 +27,15 @@ struct TodayCard: View {
                             Spacer()
                             Text(n.in_bed_h.map { String(format: "%.1fh", $0) } ?? "–")
                                 .font(Obs.mono(11)).foregroundStyle(Obs.ink2)
-                            Image(systemName: "chevron.right").font(.system(size: 11)).foregroundStyle(Obs.trace)
+                            Image(systemName: "chevron.right").font(.system(size: 11)).foregroundStyle(Obs.muted)
                         }
                         Text("\(n.start ?? "–") → \(n.end ?? "–")")
                             .font(Obs.mono(12)).foregroundStyle(Obs.ink2)
+                            .accessibilityLabel("\(n.start ?? "unknown") to \(n.end ?? "unknown")")
                         if n.hasHypnogram { Hypnogram(stages: n.hypnogram!, height: 28) }
                         else if let e = n.efficiency {
                             Text("efficiency \(Int(e))%").font(Obs.mono(12))
-                                .foregroundStyle(e >= 85 ? Obs.good : (e < 75 ? Obs.bad : Obs.ink2))
+                                .foregroundStyle(e >= 85 ? Obs.goodText : (e < 75 ? Obs.badText : Obs.ink2))
                         }
                     }
                     .contentShape(Rectangle())
@@ -51,10 +52,10 @@ struct TodayCard: View {
                         ObsTag("activity", icon: "figure.walk")
                         Spacer()
                         if let st = s.activity_daily[day] {
-                            Text("\(Int(st.steps ?? 0)) steps").font(Obs.mono(11)).foregroundStyle(Obs.ink2)
+                            Text("\(Int(st.steps ?? 0).formatted()) steps").font(Obs.mono(11)).foregroundStyle(Obs.ink2)
                             Text("· \(Int(st.active_kcal ?? 0)) kcal").font(Obs.mono(11)).foregroundStyle(Obs.ink2)
                         }
-                        Image(systemName: "chevron.right").font(.system(size: 11)).foregroundStyle(Obs.trace)
+                        Image(systemName: "chevron.right").font(.system(size: 11)).foregroundStyle(Obs.muted)
                     }
                     MovementRidge(profile: s.activity_profile[day] ?? [])
                     ForEach(Array(s.workoutsOn(day).prefix(2))) { w in
@@ -156,7 +157,7 @@ struct AllDaysView: View {
                 }
             }
             Spacer(minLength: 4)
-            Image(systemName: "chevron.right").font(.system(size: 11)).foregroundStyle(Obs.trace)
+            Image(systemName: "chevron.right").font(.system(size: 11)).foregroundStyle(Obs.muted)
         }
         .padding(.vertical, 11)
         .contentShape(Rectangle())
@@ -181,6 +182,10 @@ struct SyncView: View {
     @State private var showRestorePicker = false
     @State private var restoreNote: String?
     @FocusState private var keyFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Counts syncs started from this screen, for the success haptic. Automatic and
+    /// overnight syncs stay silent.
+    @State private var syncCompletions = 0
 
     /// Validate the chosen file before it replaces anything: a truncated download or
     /// the wrong file entirely must not destroy a working database.
@@ -230,6 +235,7 @@ struct SyncView: View {
                     support
                     BuildStamp()
                 }
+                .animation(Obs.motion(.obsUI, reduceMotion), value: ring.isSyncing)
                 .frame(maxWidth: 520)
                 .padding(.horizontal, 24)
                 .padding(.top, 20)
@@ -237,6 +243,12 @@ struct SyncView: View {
                 .frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)
+            .sensoryFeedback(.success, trigger: syncCompletions)
+            .onChange(of: ring.isSyncing) { _, syncing in
+                if !syncing, !ring.status.isEmpty {
+                    UIAccessibility.post(notification: .announcement, argument: ring.status)
+                }
+            }
             .background(Obs.paper)
             .navigationTitle("Your ring")
             .navigationBarTitleDisplayMode(.inline)
@@ -389,18 +401,22 @@ struct SyncView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(ring.isSyncing ? "Sync in progress" : (ring.connectionIssue ?? (ring.lastReport != nil ? "Your ring is up to date" : "Sync status")))
                         .font(.subheadline.weight(.semibold)).foregroundStyle(Obs.ink)
-                    if ring.isSyncing, let fraction = ring.syncFraction {
+                    if ring.isSyncing {
+                        // Shown from the start of the sync (empty until the ring reports
+                        // its backlog) so the card doesn't grow mid-sync.
+                        let percent = ring.syncFraction.map { Int(($0 * 100).rounded(.down)) }
                         HStack(spacing: 10) {
-                            ProgressView(value: fraction)
+                            ProgressView(value: ring.syncFraction ?? 0)
                                 .tint(Obs.ink)
-                                .animation(.easeOut(duration: 0.4), value: fraction)
-                            Text("\(Int((fraction * 100).rounded(.down)))%")
+                                .animation(.obsProgress, value: ring.syncFraction)
+                            Text(percent.map { "\($0)%" } ?? "–")
                                 .font(Obs.mono(12)).foregroundStyle(Obs.ink2)
                                 .monospacedDigit()
+                                .frame(minWidth: 36, alignment: .trailing)
                         }
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel("Sync progress")
-                        .accessibilityValue("\(Int((fraction * 100).rounded(.down))) percent")
+                        .accessibilityValue(percent.map { "\($0) percent" } ?? "Starting")
                     }
                     Text(ring.status)
                         .font(.subheadline).foregroundStyle(Obs.ink2)
@@ -434,21 +450,22 @@ struct SyncView: View {
                 Button {
                     keyFocused = false
                     Task {
-                        if let report = await ring.run(keyHex: key) { onSynced(report) }
+                        if let report = await ring.run(keyHex: key) {
+                            syncCompletions += 1
+                            onSynced(report)
+                        }
                     }
                 } label: {
-                    HStack(spacing: 10) {
-                        Text("Connect & sync")
-                        Image(systemName: "arrow.right")
-                    }
+                    Text("Connect and sync")
                     .font(.body.weight(.semibold))
-                    .frame(maxWidth: .infinity, minHeight: 54)
+                    .frame(maxWidth: .infinity, minHeight: 52)
                     .foregroundStyle(validKey ? Obs.paper : Obs.muted)
                     .background(validKey ? Obs.ink : Obs.rule, in: RoundedRectangle(cornerRadius: 14))
                 }
                 .buttonStyle(.plain)
                 .disabled(!validKey || ring.busy)
-                Text("Your first sync may take a few minutes.")
+                Text(key.isEmpty ? "Paste your 32-character pairing key to connect."
+                                 : "Your first sync may take a few minutes.")
                     .font(.footnote).foregroundStyle(Obs.ink2)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -474,14 +491,14 @@ struct SyncView: View {
                                    mode: ring.featureModes[feature.id],
                                    switching: ring.switchingFeature == feature.id,
                                    disabled: ring.busy || !validKey) { enabled in
-                        Task { await ring.setFeature(feature.id, enabled: enabled) }
+                        await ring.setFeature(feature.id, enabled: enabled)
                     }
                 }
             }
             .background(Obs.rule.opacity(0.3), in: RoundedRectangle(cornerRadius: 16))
             Text(ring.featureMessage
                  ?? "Changes are sent to the ring right away. Keep it nearby; each takes a few seconds.")
-                .font(.footnote).foregroundStyle(ring.featureMessage == nil ? Obs.muted : Obs.bad)
+                .font(.footnote).foregroundStyle(ring.featureMessage == nil ? Obs.muted : Obs.badText)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -615,7 +632,7 @@ private struct SupportRowLabel: View {
             }
             Spacer(minLength: 8)
             if let trailing {
-                Image(systemName: trailing).font(.system(size: 12, weight: .semibold)).foregroundStyle(Obs.trace)
+                Image(systemName: trailing).font(.system(size: 12, weight: .semibold)).foregroundStyle(Obs.muted)
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
@@ -646,7 +663,13 @@ private struct RingFeatureRow: View {
     let mode: Int?
     let switching: Bool
     let disabled: Bool
-    let onChange: (Bool) -> Void
+    /// Sends the change to the ring; true once the ring has it.
+    let onChange: (Bool) async -> Bool
+    /// The position the user just chose, held while the ring confirms it, so the
+    /// switch doesn't snap back before the result is known.
+    @State private var pending: Bool?
+    @State private var failures = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         HStack(alignment: .center, spacing: 14) {
             Image(systemName: feature.icon)
@@ -665,15 +688,24 @@ private struct RingFeatureRow: View {
             if switching {
                 ProgressView().controlSize(.small)
                     .accessibilityLabel("Changing \(feature.title)")
-            } else {
-                Toggle(feature.title, isOn: Binding(get: { (mode ?? 0) != 0 }, set: onChange))
-                    .labelsHidden()
-                    .accessibilityHint(feature.detail)
-                    .disabled(disabled)
             }
+            Toggle(feature.title, isOn: Binding(
+                get: { pending ?? ((mode ?? 0) != 0) },
+                set: { next in
+                    pending = next
+                    Task {
+                        if !(await onChange(next)) { failures += 1 }
+                        // On failure the switch eases back to what the ring reports.
+                        withAnimation(Obs.motion(.obsUI, reduceMotion)) { pending = nil }
+                    }
+                }))
+                .labelsHidden()
+                .accessibilityHint(feature.detail)
+                .disabled(disabled || pending != nil)
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
         .frame(minHeight: 56)
+        .sensoryFeedback(.error, trigger: failures)
     }
 }
 
@@ -866,6 +898,8 @@ private struct SyncIndicatorButton: View {
                     .rotationEffect(.degrees(rotation))
             }
             .frame(width: 31, height: 31)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(ring.busy ? "Ring sync in progress" : "Ring sync and diagnostics")
@@ -890,6 +924,7 @@ private struct SyncIndicatorButton: View {
 // ── root ─────────────────────────────────────────────────────────────────────
 struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var s: Summary? = SummaryCache.load()
     @State private var report: ReportSel?
     /// QA hooks for `simctl launch … -openSync` / `-openDay YYYY-MM-DD [activity]`, so
@@ -1151,12 +1186,20 @@ struct RootView: View {
                         Button { showProfile = true } label: {
                             Image(systemName: "person.crop.circle")
                                 .font(.system(size: 17)).foregroundStyle(Obs.ink2)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
                         }
+                        .accessibilityLabel("Profile")
                         SyncIndicatorButton(ring: ring) { showSync = true }
                     }
 
                     if let err = s.error {
-                        ObsTag("no data"); Text(err).font(Obs.mono(13)).foregroundStyle(Obs.bad)
+                        ObsTag("no data")
+                        Text("Couldn’t read your ring data. Sync your ring, or check the database in Help & diagnostics.")
+                            .font(Obs.prose(15)).foregroundStyle(Obs.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(err).font(Obs.mono(11)).foregroundStyle(Obs.muted)
+                            .fixedSize(horizontal: false, vertical: true)
                     } else {
                         // digest headline
                         if let d = s.digest {
@@ -1181,7 +1224,7 @@ struct RootView: View {
                                         .lineLimit(1).minimumScaleFactor(0.8).truncationMode(.tail)
                                 }
                             }
-                            .animation(.easeInOut(duration: 0.2), value: ring.busy || isRefreshingSummary)
+                            .animation(Obs.motion(.obsUI, reduceMotion), value: ring.busy || isRefreshingSummary)
                             TodayCard(s: s, day: day,
                                       onSleep: { report = ReportSel(day: day, sleep: true) },
                                       onActivity: { report = ReportSel(day: day, sleep: false) })
@@ -1207,7 +1250,7 @@ struct RootView: View {
                         HStack(alignment: .top, spacing: 24) {
                             VitalCell(tag: "skin temp",
                                       value: latestTemp?.skin_temp.map { String(format: "%.1f", $0) } ?? "–",
-                                      unit: "°c",
+                                      unit: "°C",
                                       series: recentTemperatures,
                                       detail: latestTemp.map { latestLabel(date: s.wakeYmd($0)) },
                                       action: { vital = .temp })
@@ -1239,7 +1282,7 @@ struct RootView: View {
                                     ObsStat(label: "vascular age", value: String(format: "%.1f yr", va))
                                     if let ca = cv.chronological_age { ObsStat(label: "vs your age", value: relAge(va - ca)) }
                                     if let pwv = cv.pwv_ms { ObsStat(label: "pulse-wave velocity", value: String(format: "%.2f m/s", pwv)) }
-                                    if let seg = cv.segments { ObsStat(label: "segments analysed", value: "\(seg)") }
+                                    if let seg = cv.segments { ObsStat(label: "segments analyzed", value: "\(seg)") }
                                 }
                                 if let vo = s.fitness?.vo2max {
                                     ObsStat(label: "vo₂max estimate", value: String(format: "%.1f ml/kg/min", vo))
@@ -1255,7 +1298,7 @@ struct RootView: View {
                                     ObsTag("all days", icon: "calendar")
                                     Text("\(s.days.count)").font(Obs.mono(11)).foregroundStyle(Obs.muted)
                                     Spacer()
-                                    Image(systemName: "chevron.right").font(.system(size: 11)).foregroundStyle(Obs.trace)
+                                    Image(systemName: "chevron.right").font(.system(size: 11)).foregroundStyle(Obs.muted)
                                 }.contentShape(Rectangle())
                             }.buttonStyle(.plain)
                         }
@@ -1267,7 +1310,7 @@ struct RootView: View {
                             ObsTag("ring clock", icon: "clock.badge.exclamationmark")
                             VStack(alignment: .leading, spacing: 6) {
                                 ForEach(warnings, id: \.self) { w in
-                                    Text("• \(w)").font(Obs.mono(11)).foregroundStyle(Obs.bad)
+                                    Text("• \(w)").font(Obs.mono(11)).foregroundStyle(Obs.badText)
                                         .fixedSize(horizontal: false, vertical: true)
                                 }
                             }
@@ -1279,7 +1322,7 @@ struct RootView: View {
                             ObsTag("on-device models", icon: "exclamationmark.triangle")
                             VStack(alignment: .leading, spacing: 6) {
                                 ForEach(s.modelErrors, id: \.self) { e in
-                                    Text("• \(e)").font(Obs.mono(11)).foregroundStyle(Obs.bad)
+                                    Text("• \(e)").font(Obs.mono(11)).foregroundStyle(Obs.badText)
                                         .fixedSize(horizontal: false, vertical: true)
                                 }
                             }
@@ -1298,7 +1341,7 @@ struct RootView: View {
                                         }
                                         return "\(pct)%"
                                     } ?? "–",
-                                    accent: (s.device?.battery_pct ?? 100) < 20 ? Obs.bad : Obs.ink)
+                                    accent: (s.device?.battery_pct ?? 100) < 20 ? Obs.badText : Obs.ink)
                             if let raw = s.device?.raw_events ?? s.device?.total_events {
                                 ObsStat(label: "events",
                                         value: s.device?.decoded_events.map { "\(raw) raw · \($0) decoded" } ?? "\(raw)")

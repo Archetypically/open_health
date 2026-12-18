@@ -118,7 +118,7 @@ struct HourlyHeartRateSection: View {
             .onChange(of: window) { _, _ in selected = nil; reload() }
 
             if let error = result.error {
-                Text(error).font(Obs.mono(12)).foregroundStyle(Obs.bad)
+                Text(error).font(Obs.mono(12)).foregroundStyle(Obs.badText)
                     .fixedSize(horizontal: false, vertical: true)
             } else if visible.isEmpty {
                 Text(loading ? "Reading the ring database…"
@@ -148,7 +148,7 @@ struct HourlyHeartRateSection: View {
                 }
                 Text("\(Self.dayLabel(bar)) · \(String(format: "%02d:00", bar.hour)) · median \(Int(bar.median.rounded())) · range \(Int(bar.min.rounded()))–\(Int(bar.max.rounded())) · \(bar.count) beats")
                     .font(Obs.mono(10)).foregroundStyle(Obs.muted)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(2, reservesSpace: true)
             }
         } else if let latest = result.latest {
             VStack(alignment: .leading, spacing: 4) {
@@ -159,6 +159,7 @@ struct HourlyHeartRateSection: View {
                     Text("latest").font(Obs.mono(10)).foregroundStyle(Obs.muted)
                 }
                 Text(Self.stamp(latest.unix)).font(Obs.mono(10)).foregroundStyle(Obs.muted)
+                    .lineLimit(2, reservesSpace: true)
             }
         }
     }
@@ -298,7 +299,20 @@ private struct HourlyRangeChart: View {
                             selected = byHour[slots[i]]
                         }
                 )
+                .sensoryFeedback(.selection, trigger: selected?.unix)
+                .accessibilityElement()
                 .accessibilityLabel("Hourly heart rate band, \(bars.count) hours with data")
+                .accessibilityValue(selected.map { "\(Int($0.low.rounded())) to \(Int($0.high.rounded())) beats per minute" }
+                                    ?? "Swipe up or down to step through the hours.")
+                .accessibilityAdjustableAction { direction in
+                    guard !bars.isEmpty else { return }
+                    let i = selected.flatMap { s in bars.firstIndex { $0.unix == s.unix } }
+                    switch direction {
+                    case .increment: selected = bars[min((i ?? -1) + 1, bars.count - 1)]
+                    case .decrement: selected = bars[max((i ?? bars.count) - 1, 0)]
+                    @unknown default: break
+                    }
+                }
             }
         }
     }

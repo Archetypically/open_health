@@ -421,17 +421,17 @@ enum VitalKind: String, Identifiable, CaseIterable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .hrv: return "nightly hrv"
-        case .heartRate: return "heart rate"
-        case .temp: return "skin temp"
-        case .oxygen: return "blood o₂"
+        case .hrv: return "Nightly HRV"
+        case .heartRate: return "Heart rate"
+        case .temp: return "Skin temperature"
+        case .oxygen: return "Blood oxygen"
         }
     }
     var unit: String {
         switch self {
         case .hrv: return "ms"
         case .heartRate: return "bpm"
-        case .temp: return "°c"
+        case .temp: return "°C"
         case .oxygen: return "%"
         }
     }

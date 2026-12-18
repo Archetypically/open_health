@@ -190,6 +190,7 @@ struct VitalCell: View {
     var deltaGoodWhenPositive = true
     var detail: String? = nil
     var action: (() -> Void)? = nil
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         let tone = Obs.tone(delta: delta, goodWhenPositive: deltaGoodWhenPositive)
         let stack = VStack(alignment: .leading, spacing: 6) {
@@ -197,17 +198,20 @@ struct VitalCell: View {
                 ObsTag(tag)
                 if action != nil {
                     Spacer(minLength: 0)
-                    Image(systemName: "chevron.right").font(.system(size: 10)).foregroundStyle(Obs.trace)
+                    Image(systemName: "chevron.right").font(.system(size: 10)).foregroundStyle(Obs.muted)
                 }
             }
             HStack(alignment: .firstTextBaseline, spacing: 4) {
+                // A new value after a sync rolls in place; Reduce Motion crossfades it.
                 Text(value).font(Obs.mono(26, .medium)).foregroundStyle(Obs.ink).monospacedDigit()
+                    .contentTransition(reduceMotion ? .opacity : .numericText())
+                    .animation(reduceMotion ? .easeOut(duration: 0.2) : .obsValue, value: value)
                 Text(unit).font(Obs.mono(11)).foregroundStyle(Obs.ink2)
             }
             if let d = delta {
-                Text("\(d >= 0 ? "+" : "")\(d, specifier: "%.0f")% vs base")
+                Text("\(d >= 0 ? "+" : "")\(d, specifier: "%.0f")% vs baseline")
                     .font(Obs.mono(10))
-                    .foregroundStyle(tone)
+                    .foregroundStyle(Obs.toneText(delta: delta, goodWhenPositive: deltaGoodWhenPositive))
             }
             if let detail {
                 Text(detail).font(Obs.mono(10)).foregroundStyle(Obs.ink2)
@@ -220,12 +224,21 @@ struct VitalCell: View {
         if let action {
             Button(action: action) { stack.contentShape(Rectangle()) }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(tag) \(value) \(unit)")
+                .accessibilityLabel(tag)
+                .accessibilityValue(accessibilityValue)
                 .accessibilityHint("Shows the trend over time")
                 .accessibilityIdentifier("vital-\(tag)")
         } else {
-            stack
+            stack.accessibilityElement(children: .combine)
         }
+    }
+
+    /// Value, change against baseline, and when it was taken, in one phrase.
+    private var accessibilityValue: String {
+        var parts = ["\(value) \(unit)"]
+        if let d = delta { parts.append(String(format: "%+.0f percent versus baseline", d)) }
+        if let detail { parts.append(detail) }
+        return parts.joined(separator: ", ")
     }
 }
 
@@ -312,8 +325,9 @@ struct VitalTrendView: View {
                             HStack(spacing: 8) {
                                 Text(last.date).font(Obs.mono(12)).foregroundStyle(Obs.muted)
                                 if let d = deltaPct {
-                                    Text("\(d >= 0 ? "+" : "")\(d, specifier: "%.0f")% vs base")
-                                        .font(Obs.mono(12)).foregroundStyle(accent)
+                                    Text("\(d >= 0 ? "+" : "")\(d, specifier: "%.0f")% vs baseline")
+                                        .font(Obs.mono(12))
+                                        .foregroundStyle(Obs.toneText(delta: d, goodWhenPositive: kind.goodWhenPositive))
                                 }
                             }
                         }
@@ -331,7 +345,7 @@ struct VitalTrendView: View {
                             }
                             .obsCard()
                         } else if all.isEmpty {
-                            Text("No readings yet.")
+                            Text("No readings yet. Sync your ring to start this trend.")
                                 .font(Obs.mono(12)).foregroundStyle(Obs.ink2)
                         } else {
                             Text("Not enough nights in this period yet.")

@@ -92,7 +92,8 @@ struct ObsTag: View {
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(Obs.muted)
             }
-            Text(text.uppercased())
+            Text(text)
+                .textCase(.uppercase)
                 .font(Obs.mono(11, .medium))
                 .tracking(1.6)
                 .foregroundStyle(Obs.muted)
@@ -140,4 +141,44 @@ struct ObsStat: View {
                 .monospacedDigit()
         }
     }
+}
+
+// ── polish (evan/customizations; see POLISH.md) ─────────────────────────────
+
+extension Obs {
+    // Status colors as text. The investing-post green/orange stay on marks (sparklines,
+    // bars, icons), but as text on light paper they measure 2.7:1 and 3.1:1, under
+    // WCAG's 4.5:1. These keep the hue, darken it to 4.8:1, and leave dark mode as is.
+    static let goodText = adaptive(light: 0x117f57, dark: 0x2ec48c)
+    static let badText = adaptive(light: 0xb74f26, dark: 0xe07a4a)
+
+    /// `tone(delta:)` for text: same thresholds, text-weight colors.
+    static func toneText(delta: Double?, goodWhenPositive: Bool = true, threshold: Double = 8) -> Color {
+        guard let d = delta, abs(d) >= threshold else { return chart }
+        return (d >= 0) == goodWhenPositive ? goodText : badText
+    }
+
+    /// `debt(_:)` for text.
+    static func debtText(_ state: String) -> Color {
+        switch state {
+        case "none": return goodText
+        case "moderate": return badText
+        default: return debt(state)
+        }
+    }
+
+    /// The motion to use, or none when Reduce Motion is on.
+    static func motion(_ animation: Animation, _ reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : animation
+    }
+}
+
+extension Animation {
+    /// An on-screen state change: critically damped, so a quick second tap reverses
+    /// smoothly from wherever the first one got to.
+    static var obsUI: Animation { .smooth(duration: 0.3) }
+    /// A value changing in place, such as a number after a sync.
+    static var obsValue: Animation { .smooth(duration: 0.35) }
+    /// Determinate progress moves at an even pace.
+    static var obsProgress: Animation { .linear(duration: 0.3) }
 }

@@ -464,10 +464,14 @@ final class RingSync: ObservableObject {
             ModelCacheStore.clearAll()
             #endif
             connectionIssue = nil
-            status = "local sync data reset"
+            status = "Local sync data reset."
             dlog("db", status)
             return true
-        } catch { status = "reset failed: \(error)"; dlog("db", status); return false }
+        } catch {
+            status = "Couldn’t reset local data. Try again, or share a technical report from Help & diagnostics."
+            dlog("db", "reset failed: \(error)")
+            return false
+        }
     }
 
     func checkDatabase() async {
@@ -607,7 +611,7 @@ final class RingSync: ObservableObject {
     /// wipe someone else's ring sitting on the same charger.
     func factoryReset(keyHex: String, confirmSerial: String) async -> Bool {
         guard !busy else { return false }
-        guard WorkCoordinator.shared.available else { status = "paused — open the app to reset"; return false }
+        guard WorkCoordinator.shared.available else { status = "Paused. Open the app to reset the ring."; return false }
         connectionIssue = nil
         busy = true
         paused = false
@@ -626,14 +630,14 @@ final class RingSync: ObservableObject {
         }
 
         dlog("reset", "start — target \(confirmSerial)")
-        status = "looking for \(confirmSerial)…"
+        status = "Looking for \(confirmSerial)…"
         let t = BLETransport(nameContains: "Oura", preferredPeripheralID: preferredPeripheralID)
         transport = t
         do {
             try await t.connect()
         } catch {
             dlog("reset", "BLE connect FAILED: \(error)")
-            status = "couldn't connect (\(error)) — put the ring on its charger next to this iPhone"
+            status = "Couldn’t connect (\(error)). Put the ring on its charger next to this iPhone and try again."
             return false
         }
 
@@ -645,7 +649,7 @@ final class RingSync: ObservableObject {
             s.cancel(reason: "transport closed")
         }
 
-        status = "erasing…"
+        status = "Erasing…"
         do {
             let serial = try await s.factoryReset(keyHex: keyHex, confirmSerial: confirmSerial)
             Keychain.clearKey()
@@ -656,11 +660,11 @@ final class RingSync: ObservableObject {
             featureModes = [:]
             lastReport = nil
             dlog("reset", "wiped \(serial)")
-            status = "\(serial) wiped. Its old key is gone — pair it again to start over."
+            status = "\(serial) erased. Its old key is gone, so pair it again to start over."
             return true
         } catch {
             dlog("reset", "FAILED: \(error)")
-            status = "reset failed: \(error)"
+            status = "Couldn’t reset the ring (\(error)). Keep it on its charger and try again."
             return false
         }
     }
@@ -674,7 +678,7 @@ final class RingSync: ObservableObject {
     /// A ring that still holds a key rejects this; reset it first.
     func pair(existingKeyHex: String? = nil) async -> String? {
         guard !busy else { return nil }
-        guard WorkCoordinator.shared.available else { status = "paused — open the app to pair"; return nil }
+        guard WorkCoordinator.shared.available else { status = "Paused. Open the app to pair."; return nil }
         connectionIssue = nil
         busy = true
         paused = false
@@ -694,7 +698,7 @@ final class RingSync: ObservableObject {
         }
 
         dlog("pair", "start — scanning for a reset ring")
-        status = "looking for a ring on its charger…"
+        status = "Looking for a ring on its charger…"
         let t = BLETransport(nameContains: "Oura")
         transport = t
         do {
@@ -702,9 +706,9 @@ final class RingSync: ObservableObject {
         } catch {
             dlog("pair", "BLE connect FAILED: \(error)")
             if case BLEError.poweredOff = error {
-                status = "Bluetooth unavailable — check power and permission in Settings"
+                status = "Bluetooth is unavailable. Check Bluetooth and app permissions in Settings."
             } else {
-                status = "couldn't connect (\(error)) — put the reset ring on its charger next to this iPhone"
+                status = "Couldn’t connect (\(error)). Put the reset ring on its charger next to this iPhone and try again."
             }
             return nil
         }
@@ -717,7 +721,7 @@ final class RingSync: ObservableObject {
             s.cancel(reason: "transport closed")
         }
 
-        status = "installing a new key…"
+        status = "Installing a new key…"
         do {
             let report = try await s.pair(existingKeyHex: existingKeyHex)
             // Persist BEFORE anything else can fail: the ring now holds this key and
@@ -726,11 +730,11 @@ final class RingSync: ObservableObject {
             rememberSerial(report.serial)
             rememberPeripheral(t.connectedPeripheralID)
             dlog("pair", "paired \(report.serial) minted=\(report.minted)")
-            status = "paired with \(report.serial) — key saved to this iPhone. Back it up: it can't be read off the ring."
+            status = "Paired with \(report.serial). The key is saved on this iPhone. Write it down: it can’t be read back from the ring."
             return report.keyHex
         } catch {
             dlog("pair", "FAILED: \(error)")
-            status = "pairing failed: \(error)"
+            status = "Pairing failed (\(error)). Keep the ring on its charger and try again."
             return nil
         }
     }
@@ -773,7 +777,7 @@ final class RingSync: ObservableObject {
         dlog("sync", "start run=\(runID) source=\(source)")
         guard key.utf8.count == 32, key.utf8.allSatisfy({ (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0) }) else {
             dlog("sync", "rejected key: len=\(key.count) (need 32 hex chars)")
-            status = "key must be 32 hex characters"
+            status = "Use all 32 characters of the pairing key: numbers 0–9 and letters A–F."
             return nil
         }
         guard canWork() else { status = "Sync paused. Open the app to resume."; return nil }
@@ -846,7 +850,7 @@ final class RingSync: ObservableObject {
                 t.disconnect()
                 if case BLEError.ringNotAdvertising = error, !excludedPeripherals.isEmpty {
                     connectionIssue = "Your ring wasn’t found"
-                    status = "Couldn’t find your paired ring. Another Oura ring nearby rejected this key — move the other ring away or place yours on its charger."
+                    status = "Couldn’t find your paired ring. Another Oura ring nearby rejected this key. Move the other ring away or place yours on its charger."
                     clearIncompleteSync()
                     return nil
                 }
@@ -928,7 +932,7 @@ final class RingSync: ObservableObject {
                         }
                         totalBudget = max(totalBudget, attempt + 1)
                         dlog("sync", "ring id=\(badID.uuidString.suffix(12)) rejected auth key; excluding and scanning for another nearby ring")
-                        status = "Another Oura ring answered first; scanning for your paired ring…"
+                        status = "Another Oura ring answered first. Looking for your paired ring…"
                         attempt += 1
                         continue
                     }
@@ -995,12 +999,12 @@ final class RingSync: ObservableObject {
                     guard rate > 0 else { return nil }
                     return Self.fmtDuration(Double(bytesLeft) / rate)
                 }
-                status = "syncing… ~\(Self.fmtBytes(bytesLeft)) left · \(events) events"
-                    + (eta.map { " · about \($0)" } ?? "")
+                status = "Syncing… about \(Self.fmtBytes(bytesLeft)) left, \(events) events"
+                    + (eta.map { ", \($0) to go" } ?? "")
             } else if events > 0 {
                 // drained; only the confirming empty pass and the commit remain
                 if peakBytesLeft > 0 { syncFraction = 1 }
-                status = "syncing… \(events) events · finishing up"
+                status = "Syncing… \(events) events, finishing up"
             } else {
                 status = "Syncing…"
             }

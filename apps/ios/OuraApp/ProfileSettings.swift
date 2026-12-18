@@ -97,6 +97,7 @@ struct ProfileSettingsView: View {
     @State private var profile: EditableProfile
     @State private var importing = false
     @State private var message: String?
+    @State private var confirmRemove = false
     @ObservedObject private var health = HealthExport.shared
     let onSaved: () -> Void
 
@@ -114,14 +115,28 @@ struct ProfileSettingsView: View {
                         Text("Male").tag("M")
                         Text("Other").tag("O")
                     }
-                    TextField("Age", value: $profile.age, format: .number.precision(.fractionLength(0...1)))
-                        .keyboardType(.decimalPad)
-                    TextField("Height (cm)", value: $profile.heightCm, format: .number.precision(.fractionLength(0...1)))
-                        .keyboardType(.decimalPad)
-                    TextField("Weight (kg)", value: $profile.weightKg, format: .number.precision(.fractionLength(0...1)))
-                        .keyboardType(.decimalPad)
-                    TextField("Ring size", value: $profile.ringSize, format: .number.precision(.fractionLength(0...1)))
-                        .keyboardType(.decimalPad)
+                    // A placeholder never shows once a value is filled in, so each field
+                    // keeps a visible label.
+                    LabeledContent("Age") {
+                        TextField("Age", value: $profile.age, format: .number.precision(.fractionLength(0...1)))
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                    }
+                    LabeledContent("Height (cm)") {
+                        TextField("Height (cm)", value: $profile.heightCm, format: .number.precision(.fractionLength(0...1)))
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                    }
+                    LabeledContent("Weight (kg)") {
+                        TextField("Weight (kg)", value: $profile.weightKg, format: .number.precision(.fractionLength(0...1)))
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                    }
+                    LabeledContent("Ring size") {
+                        TextField("Ring size", value: $profile.ringSize, format: .number.precision(.fractionLength(0...1)))
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                    }
                 } header: {
                     Text("Your data")
                 } footer: {
@@ -163,10 +178,16 @@ struct ProfileSettingsView: View {
                         Text(health.status).font(.footnote).foregroundStyle(Obs.ink2)
                     }
                     if health.enabled {
-                        Button("Remove Open Oura samples from Health") {
-                            health.removeExportedSamples()
+                        Button("Remove Open Oura samples from Health", role: .destructive) {
+                            confirmRemove = true
                         }
-                        .foregroundStyle(Obs.bad)
+                        .foregroundStyle(Obs.badText)
+                        .confirmationDialog("Remove Open Oura samples from Apple Health?",
+                                            isPresented: $confirmRemove, titleVisibility: .visible) {
+                            Button("Remove samples", role: .destructive) { health.removeExportedSamples() }
+                        } message: {
+                            Text("Samples this app wrote to Health are deleted. Data from other apps stays.")
+                        }
                     }
                 } header: {
                     Text("Apple Health")
