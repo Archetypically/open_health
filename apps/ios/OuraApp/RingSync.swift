@@ -999,8 +999,8 @@ final class RingSync: ObservableObject {
                     guard rate > 0 else { return nil }
                     return Self.fmtDuration(Double(bytesLeft) / rate)
                 }
-                status = "Syncing… about \(Self.fmtBytes(bytesLeft)) left, \(events) events"
-                    + (eta.map { ", \($0) to go" } ?? "")
+                status = "Syncing… \(Self.fmtBytes(bytesLeft)) left, \(events) events"
+                    + (eta.map { ", about \($0) to go" } ?? "")
             } else if events > 0 {
                 // drained; only the confirming empty pass and the commit remain
                 if peakBytesLeft > 0 { syncFraction = 1 }

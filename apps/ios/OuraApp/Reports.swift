@@ -1142,7 +1142,6 @@ struct SleepScoreCard: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
         }
         .obsCard()
     }
@@ -1163,8 +1162,8 @@ struct IllnessCard: View {
     private static let order = ["AverageBreath", "LowestHeartRate", "AverageHrv", "TemperatureDeviation"]
     private var tint: Color {
         switch illness.trafficLight {
-        case "NO_SIGNS": return Obs.good
-        case "MINOR_SIGNS": return Obs.bad
+        case "NO_SIGNS": return Obs.goodText
+        case "MINOR_SIGNS": return Obs.badText
         case "MAJOR_SIGNS": return Obs.alert
         default: return Obs.muted
         }
@@ -1201,7 +1200,8 @@ struct IllnessCard: View {
                 Text(illness.date).font(Obs.mono(10)).foregroundStyle(Obs.ink2)
             }
             VStack(alignment: .leading, spacing: 8) {
-                Label(illness.available ? status : "Not enough nights yet",
+                Label(illness.available ? status
+                      : (illness.status == "MISSING_LAST_NIGHT_SLEEP" ? "No result for last night" : "Not enough nights yet"),
                       systemImage: illness.available ? (illness.trafficLight == "NO_SIGNS" ? "checkmark.circle" : "waveform.path.ecg") : "moon")
                     .font(Obs.mono(18, .medium))
                     .foregroundStyle(illness.available ? tint : Obs.ink2)
@@ -1455,9 +1455,6 @@ struct DayReportView: View {
                         if tab == .sleep { SleepReport(s: analysis?.summary ?? s, day: day) }
                         else { ActivityReport(s: analysis?.summary ?? s, day: day) }
                     }
-                    // The refresh note comes and goes; ease the report down and back.
-                    .animation(Obs.motion(.obsUI, reduceMotion), value: refreshMessages)
-                    .animation(Obs.motion(.obsUI, reduceMotion), value: refreshing)
                     .padding(20).padding(.bottom, 60)
                 }
             }
@@ -1498,7 +1495,7 @@ struct DayReportView: View {
                 if error == nil {
                     try? await Task.sleep(for: .seconds(2.5))
                     if refreshMessages[selected.rawValue] == "Analysis updated." {
-                        refreshMessages[selected.rawValue] = nil
+                        withAnimation(Obs.motion(.obsUI, reduceMotion)) { refreshMessages[selected.rawValue] = nil }
                     }
                 }
             }

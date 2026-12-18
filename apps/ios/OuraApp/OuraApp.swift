@@ -244,11 +244,6 @@ struct SyncView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .sensoryFeedback(.success, trigger: syncCompletions)
-            .onChange(of: ring.isSyncing) { _, syncing in
-                if !syncing, !ring.status.isEmpty {
-                    UIAccessibility.post(notification: .announcement, argument: ring.status)
-                }
-            }
             .background(Obs.paper)
             .navigationTitle("Your ring")
             .navigationBarTitleDisplayMode(.inline)
@@ -283,7 +278,7 @@ struct SyncView: View {
                     }
                 }
             } message: {
-                Text("Erases the ring's pairing key, its Bluetooth bonds, any events it hasn't sent yet, and your stored body profile. Sync first if you want those events. This cannot be undone — but the ring stays yours: pair it again right here afterwards.")
+                Text("Erases the ring's pairing key, its Bluetooth bonds, any events it hasn't sent yet, and your stored body profile. Sync first if you want those events. This cannot be undone. The ring stays yours: pair it again right here afterwards.")
             }
         }
         .tint(Obs.ink)
@@ -401,22 +396,20 @@ struct SyncView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(ring.isSyncing ? "Sync in progress" : (ring.connectionIssue ?? (ring.lastReport != nil ? "Your ring is up to date" : "Sync status")))
                         .font(.subheadline.weight(.semibold)).foregroundStyle(Obs.ink)
-                    if ring.isSyncing {
-                        // Shown from the start of the sync (empty until the ring reports
-                        // its backlog) so the card doesn't grow mid-sync.
-                        let percent = ring.syncFraction.map { Int(($0 * 100).rounded(.down)) }
+                    if ring.isSyncing, let fraction = ring.syncFraction {
+                        let percent = Int((fraction * 100).rounded(.down))
                         HStack(spacing: 10) {
-                            ProgressView(value: ring.syncFraction ?? 0)
+                            ProgressView(value: fraction)
                                 .tint(Obs.ink)
-                                .animation(.obsProgress, value: ring.syncFraction)
-                            Text(percent.map { "\($0)%" } ?? "–")
+                                .animation(.obsProgress, value: fraction)
+                            Text("\(percent)%")
                                 .font(Obs.mono(12)).foregroundStyle(Obs.ink2)
                                 .monospacedDigit()
                                 .frame(minWidth: 36, alignment: .trailing)
                         }
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel("Sync progress")
-                        .accessibilityValue(percent.map { "\($0) percent" } ?? "Starting")
+                        .accessibilityValue("\(percent) percent")
                     }
                     Text(ring.status)
                         .font(.subheadline).foregroundStyle(Obs.ink2)
@@ -450,7 +443,12 @@ struct SyncView: View {
                 Button {
                     keyFocused = false
                     Task {
-                        if let report = await ring.run(keyHex: key) {
+                        let report = await ring.run(keyHex: key)
+                        // VoiceOver hears how the sync it started ended.
+                        if !ring.status.isEmpty {
+                            UIAccessibility.post(notification: .announcement, argument: ring.status)
+                        }
+                        if let report {
                             syncCompletions += 1
                             onSynced(report)
                         }
@@ -685,10 +683,11 @@ private struct RingFeatureRow: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
-            if switching {
-                ProgressView().controlSize(.small)
-                    .accessibilityLabel("Changing \(feature.title)")
-            }
+            ProgressView().controlSize(.small)
+                .frame(width: 20)
+                .opacity(switching ? 1 : 0)
+                .accessibilityHidden(!switching)
+                .accessibilityLabel("Changing \(feature.title)")
             Toggle(feature.title, isOn: Binding(
                 get: { pending ?? ((mode ?? 0) != 0) },
                 set: { next in
@@ -898,8 +897,7 @@ private struct SyncIndicatorButton: View {
                     .rotationEffect(.degrees(rotation))
             }
             .frame(width: 31, height: 31)
-            .frame(width: 44, height: 44)
-            .contentShape(Rectangle())
+            .contentShape(Rectangle().inset(by: -7))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(ring.busy ? "Ring sync in progress" : "Ring sync and diagnostics")
@@ -1186,8 +1184,8 @@ struct RootView: View {
                         Button { showProfile = true } label: {
                             Image(systemName: "person.crop.circle")
                                 .font(.system(size: 17)).foregroundStyle(Obs.ink2)
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
+                                // 44pt to the finger, same size on screen
+                                .contentShape(Rectangle().inset(by: -11))
                         }
                         .accessibilityLabel("Profile")
                         SyncIndicatorButton(ring: ring) { showSync = true }

@@ -225,7 +225,7 @@ struct VitalCell: View {
             Button(action: action) { stack.contentShape(Rectangle()) }
                 .buttonStyle(.plain)
                 .accessibilityLabel(tag)
-                .accessibilityValue(accessibilityValue)
+                .accessibilityValue(spokenValue)
                 .accessibilityHint("Shows the trend over time")
                 .accessibilityIdentifier("vital-\(tag)")
         } else {
@@ -234,7 +234,7 @@ struct VitalCell: View {
     }
 
     /// Value, change against baseline, and when it was taken, in one phrase.
-    private var accessibilityValue: String {
+    private var spokenValue: String {
         var parts = ["\(value) \(unit)"]
         if let d = delta { parts.append(String(format: "%+.0f percent versus baseline", d)) }
         if let detail { parts.append(detail) }

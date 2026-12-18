@@ -299,10 +299,10 @@ private struct HourlyRangeChart: View {
                             selected = byHour[slots[i]]
                         }
                 )
-                .sensoryFeedback(.selection, trigger: selected?.unix)
+                .sensoryFeedback(.selection, trigger: selected?.unix) { _, new in new != nil }
                 .accessibilityElement()
                 .accessibilityLabel("Hourly heart rate band, \(bars.count) hours with data")
-                .accessibilityValue(selected.map { "\(Int($0.low.rounded())) to \(Int($0.high.rounded())) beats per minute" }
+                .accessibilityValue(selected.map { "\(String(format: "%02d:00", $0.hour)), \(Int($0.low.rounded())) to \(Int($0.high.rounded())) beats per minute, median \(Int($0.median.rounded()))" }
                                     ?? "Swipe up or down to step through the hours.")
                 .accessibilityAdjustableAction { direction in
                     guard !bars.isEmpty else { return }
