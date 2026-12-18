@@ -271,9 +271,11 @@ fn quick_summary(db_path: &str) -> Result<serde_json::Value, String> {
 // the device builds its own DB from a real ring — no btleplug, no cloud.
 use std::sync::{Arc, Mutex};
 
-use oura_link::transport::Transport;
+use oura_link::client::DEFAULT_QUIET;
+use oura_link::transport::{transact_until, Transport};
 use oura_link::OuraClient;
 use oura_pipeline::BatchCommitter;
+use oura_protocol::protocol::{self, Packet};
 use oura_store::storage::Store;
 use tokio::sync::{broadcast, watch};
 
@@ -1340,7 +1342,7 @@ mod raw_event_tests {
         client.sync_time_app().await.unwrap();
         client.sync_time().await.unwrap();
         assert!(
-            started.elapsed() < oura_link::client::DEFAULT_QUIET,
+            started.elapsed() < DEFAULT_QUIET,
             "both time syncs waited {:?}; they should stop on 0x13",
             started.elapsed()
         );
