@@ -1,4 +1,5 @@
-# Keep evan/customizations rebased on upstream (Th0rgal/open_health main).
+# Keep evan/customizations rebased on upstream (Th0rgal/open_health main), and
+# fast-forward this fork's main to match.
 #
 # Fork-only. Rebases our commits onto upstream/main and force-pushes when upstream
 # has moved; that push is what sets off the Xcode Cloud → TestFlight workflow.
@@ -37,6 +38,20 @@ jobs:
         run: |
           git remote add upstream https://github.com/Th0rgal/open_health.git
           git fetch --no-tags upstream main
+
+      - name: Fast-forward main to upstream/main
+        # main carries nothing of ours, so it only ever fast-forwards; if it ever
+        # has its own commits this warns and leaves it alone rather than forcing.
+        continue-on-error: true
+        run: |
+          git fetch --no-tags origin main
+          if git merge-base --is-ancestor upstream/main origin/main; then
+            echo "main already has upstream/main; nothing to do."
+          elif git merge-base --is-ancestor origin/main upstream/main; then
+            git push origin upstream/main:refs/heads/main
+          else
+            echo "::warning::main has commits upstream doesn't; not touching it."
+          fi
 
       - name: Rebase onto upstream/main
         id: rebase
